@@ -221,3 +221,72 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# CAD Agent — additional safeguards for a public repository
+# Keep all real project data outside the repository.
+# These rules are a secondary safeguard, not a security boundary.
+
+# Local project folders (including nested folders)
+project_data/
+projects/
+private/
+confidential/
+input/
+inputs/
+output/
+outputs/
+reports/
+exports/
+artifacts/
+local/
+logs/
+work/
+archive/
+
+# CAD drawings, survey and backup files (case-insensitive)
+*.[dD][wW][gG]
+*.[dD][xX][fF]
+*.[dD][wW][tT]
+*.[dD][wW][fF]
+*.[dD][wW][lL]
+*.[dD][wW][lL]2
+*.[bB][aA][kK]
+*.[sS][vV]$
+*.[lL][aA][sS]
+*.[lL][aA][zZ]
+*.[sS][hH][pP]
+*.[gG][pP][kK][gG]
+
+# Office, PDF and exchange files
+*.[dD][oO][cC]
+*.[dD][oO][cC][xX]
+*.[dD][oO][cC][mM]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[pP][dD][fF]
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[zZ][iI][pP]
+*.[rR][aA][rR]
+*.[7][zZ]
+*.tar
+*.gz
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+
+# Credentials and local configuration
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+config.local.*
+.DS_Store
+Thumbs.db
