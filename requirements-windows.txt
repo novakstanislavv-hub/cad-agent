@@ -1,0 +1,13 @@
+# Baseline tested with CPython 3.14.10 on Windows 10 AMD64, 2026-12-03.
+# pip check and synthetic smoke_test.py passed; native CAD/Office tests pending.
+# Install into an isolated environment with --only-binary=:all:.
+et-xmlfile==2.0.0
+ezdxf==1.4.5
+fonttools==4.69.1
+lxml==6.2.1
+numpy==2.5.5
+openpyxl==3.1.5
+pyparsing==3.3.3
+python-docx==1.2.0
+shapely==2.2.0
+typing_extensions==4.16.0
