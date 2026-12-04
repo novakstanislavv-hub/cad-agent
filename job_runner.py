@@ -9,7 +9,7 @@ import tempfile
 
 from cad_agent import REPO, VERSION as CAD_VERSION, inventory, sha256
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 MAX_JOB_BYTES = 16384
 FIELDS = {"schema_version", "operation", "input"}
 
@@ -23,12 +23,7 @@ def unique_keys(pairs):
     return result
 
 
-def read_job(path):
-    path = path.resolve(strict=True)
-    if path.is_relative_to(REPO) or path.suffix.lower() != ".json" or not path.is_file():
-        raise ValueError("Select a local JSON job file outside the repository.")
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_JOB_BYTES + 1)
+def parse_job(raw):
     if len(raw) > MAX_JOB_BYTES:
         raise ValueError("Job exceeds 16 KiB.")
     job = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_keys)
@@ -44,10 +39,46 @@ def read_job(path):
     reserved = {"CON", "PRN", "AUX", "NUL"} | {f"{p}{i}" for p in ("COM", "LPT") for i in range(10)}
     if name.split(".")[0].upper() in reserved or ".." in name:
         raise ValueError("Reserved or unsafe filename.")
-    candidate = path.parent / name
+    return job
+
+
+def resolve_source(folder, name):
+    candidate = folder / name
     source = candidate.resolve(strict=True)
     if source != candidate or source.is_relative_to(REPO) or not source.is_file():
         raise ValueError("Input must be a regular DXF in the job directory, not a link.")
+    return source
+
+
+def import_job(text, folder):
+    """Validate explicitly supplied clipboard text, then create a new local job."""
+    raw = text.encode("utf-8")
+    job = parse_job(raw)
+    folder = Path(folder).resolve(strict=True)
+    if folder.is_relative_to(REPO) or not folder.is_dir():
+        raise ValueError("Select a local folder outside the repository.")
+    resolve_source(folder, job["input"])
+    output = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", prefix="job-import-",
+                                         suffix=".json", dir=folder, delete=False) as stream:
+            output = Path(stream.name)
+            stream.write(raw)
+        return output
+    except Exception:
+        if output is not None:
+            output.unlink(missing_ok=True)
+        raise
+
+
+def read_job(path):
+    path = path.resolve(strict=True)
+    if path.is_relative_to(REPO) or path.suffix.lower() != ".json" or not path.is_file():
+        raise ValueError("Select a local JSON job file outside the repository.")
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_JOB_BYTES + 1)
+    job = parse_job(raw)
+    source = resolve_source(path.parent, job["input"])
     return path, source, hashlib.sha256(raw).hexdigest()
 
 
