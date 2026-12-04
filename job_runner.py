@@ -8,8 +8,9 @@ import sys
 import tempfile
 
 from cad_agent import REPO, VERSION as CAD_VERSION, inventory, sha256
+from dxf_analyzer import analyze
 
-VERSION = "0.1.1"
+VERSION = "0.2.0"
 MAX_JOB_BYTES = 16384
 FIELDS = {"schema_version", "operation", "input"}
 
@@ -31,7 +32,7 @@ def parse_job(raw):
         raise ValueError("Expected exactly schema_version, operation, input.")
     if type(job["schema_version"]) is not int or job["schema_version"] != 1:
         raise ValueError("Unsupported schema version.")
-    if job["operation"] != "inspect_dxf":
+    if job["operation"] not in ("inspect_dxf", "analyze_dxf"):
         raise ValueError("Operation not allowed.")
     name = job["input"]
     if type(name) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,119}\.dxf", name, re.I):
@@ -79,20 +80,25 @@ def read_job(path):
         raw = stream.read(MAX_JOB_BYTES + 1)
     job = parse_job(raw)
     source = resolve_source(path.parent, job["input"])
-    return path, source, hashlib.sha256(raw).hexdigest()
+    return path, source, hashlib.sha256(raw).hexdigest(), job["operation"]
 
 
 def execute(job_path):
-    job, source, job_hash = read_job(job_path)
+    job, source, job_hash, operation = read_job(job_path)
     before = sha256(source)
-    data = inventory(source)
+    if operation == "analyze_dxf":
+        data = analyze(source)
+        if data["source_sha256"] != before or not data["source_unchanged"]:
+            raise RuntimeError("Analyzer source verification failed.")
+    else:
+        data = inventory(source)
     if sha256(source) != before or sha256(job) != job_hash:
         raise RuntimeError("An input changed during inspection.")
     report = {
         "runner_version": VERSION,
         "cad_agent_version": CAD_VERSION,
         "schema_version": 1,
-        "operation": "inspect_dxf",
+        "operation": operation,
         "input": source.name,
         "source_sha256": before,
         "job_sha256": job_hash,
