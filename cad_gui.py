@@ -6,9 +6,9 @@ from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from job_runner import execute
+from job_runner import execute, import_job, parse_job
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 
 class ControlCenter:
@@ -20,8 +20,8 @@ class ControlCenter:
         self.busy = False
         self.events = Queue()
         root.title(f"CAD Agent — Центр управления {VERSION}")
-        root.geometry("720x440")
-        root.minsize(580, 360)
+        root.geometry("760x480")
+        root.minsize(640, 420)
         root.protocol("WM_DELETE_WINDOW", self.close)
         frame = ttk.Frame(root, padding=18)
         frame.pack(fill="both", expand=True)
@@ -31,6 +31,8 @@ class ControlCenter:
         self.status = tk.StringVar(value="Выберите проверенное локальное задание JSON.")
         self.choose_btn = ttk.Button(frame, text="Выбрать задание JSON", command=self.choose)
         self.choose_btn.pack(anchor="w")
+        self.import_btn = ttk.Button(frame, text="Получить задание из буфера обмена", command=self.import_clipboard)
+        self.import_btn.pack(anchor="w", pady=(4, 0))
         ttk.Label(frame, textvariable=self.selected, wraplength=530).pack(fill="x", pady=8)
         self.run_btn = ttk.Button(frame, text="Выполнить задание", command=self.run, state="disabled")
         self.run_btn.pack(anchor="w", pady=(0, 12))
@@ -62,6 +64,31 @@ class ControlCenter:
         if name:
             self.select(name)
 
+    def import_clipboard(self):
+        if self.busy:
+            return
+        initial = self.job.parent if self.job is not None else Path.home()
+        self.job = None
+        self.selected.set("Задание не выбрано")
+        self.run_btn.configure(state="disabled")
+        self.clear_result()
+        try:
+            text = self.root.clipboard_get()
+            job = parse_job(text.encode("utf-8"))
+            folder = filedialog.askdirectory(
+                parent=self.root, title=f"Выберите локальную папку с {job['input']}",
+                initialdir=str(initial), mustexist=True)
+            if not folder:
+                self.status.set("Импорт отменён. Задание не выбрано.")
+                return
+            path = import_job(text, folder)
+            self.select(path)
+            self.status.set("Задание импортировано. Проверьте данные и отдельно нажмите «Выполнить задание».")
+            self.show(f"OPERATION: {job['operation']}\nINPUT: {job['input']}\nЗадание ещё не выполнялось.")
+        except Exception as exc:
+            self.status.set("Импорт отклонён. Задание не выбрано.")
+            self.show(f"ERROR: {exc}")
+
     def clear_result(self):
         self.result = None
         self.summary = ""
@@ -75,6 +102,7 @@ class ControlCenter:
         self.busy = True
         self.clear_result()
         self.choose_btn.configure(state="disabled")
+        self.import_btn.configure(state="disabled")
         self.run_btn.configure(state="disabled")
         self.status.set("Выполняется проверка задания и чтение DXF…")
         Thread(target=self.worker, args=(self.job,), daemon=False).start()
@@ -95,6 +123,7 @@ class ControlCenter:
             return
         self.busy = False
         self.choose_btn.configure(state="normal")
+        self.import_btn.configure(state="normal")
         self.run_btn.configure(state="normal")
         if error is not None:
             self.status.set("Задание отклонено или завершилось ошибкой.")
