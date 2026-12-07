@@ -6,21 +6,22 @@ from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from job_runner import execute, import_job, parse_job
+from job_runner import execute, import_job, parse_job, read_job_details, format_summary
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 
 class ControlCenter:
     def __init__(self, root):
         self.root = root
         self.job = None
+        self.job_hash = None
         self.result = None
         self.summary = ""
         self.busy = False
         self.events = Queue()
         root.title(f"CAD Agent — Центр управления {VERSION}")
-        root.geometry("760x480")
+        root.geometry("860x620")
         root.minsize(640, 420)
         root.protocol("WM_DELETE_WINDOW", self.close)
         frame = ttk.Frame(root, padding=18)
@@ -52,26 +53,41 @@ class ControlCenter:
         self.output.insert("1.0", text)
         self.output.configure(state="disabled")
 
-    def select(self, path):
-        self.job = Path(path)
-        self.selected.set(str(self.job))
-        self.status.set("Задание выбрано. Для запуска нажмите кнопку выполнения.")
+    def reset_selection(self):
+        self.job = None
+        self.job_hash = None
+        self.selected.set("Задание не выбрано")
+        self.run_btn.configure(state="disabled")
         self.clear_result()
+
+    def select(self, path):
+        self.reset_selection()
+        self.job, source, self.job_hash, details = read_job_details(Path(path))
+        self.selected.set(str(self.job))
+        self.status.set("Проверьте задание. Для запуска нажмите кнопку выполнения.")
+        preview = f"OPERATION: {details['operation']}\nINPUT: {source.name}"
+        if "meters_per_unit" in details:
+            preview += f"\nMETERS PER UNIT: {details['meters_per_unit']}\nEVIDENCE: {details['unit_evidence']}"
+        elif details['operation'] == "analyze_dxf_extended":
+            preview += "\nUNITS: unconfirmed (drawing units)"
+        self.show(preview + "\nЗадание ещё не выполнялось.")
         self.run_btn.configure(state="normal")
 
     def choose(self):
         name = filedialog.askopenfilename(parent=self.root, title="Выберите локальное задание", filetypes=[("JSON", "*.json")])
         if name:
-            self.select(name)
+            try:
+                self.select(name)
+            except Exception as exc:
+                self.reset_selection()
+                self.status.set("Задание отклонено.")
+                self.show(f"ERROR: {exc}")
 
     def import_clipboard(self):
         if self.busy:
             return
         initial = self.job.parent if self.job is not None else Path.home()
-        self.job = None
-        self.selected.set("Задание не выбрано")
-        self.run_btn.configure(state="disabled")
-        self.clear_result()
+        self.reset_selection()
         try:
             text = self.root.clipboard_get()
             job = parse_job(text.encode("utf-8"))
@@ -84,8 +100,8 @@ class ControlCenter:
             path = import_job(text, folder)
             self.select(path)
             self.status.set("Задание импортировано. Проверьте данные и отдельно нажмите «Выполнить задание».")
-            self.show(f"OPERATION: {job['operation']}\nINPUT: {job['input']}\nЗадание ещё не выполнялось.")
         except Exception as exc:
+            self.reset_selection()
             self.status.set("Импорт отклонён. Задание не выбрано.")
             self.show(f"ERROR: {exc}")
 
@@ -97,7 +113,7 @@ class ControlCenter:
         self.copy_btn.configure(state="disabled")
 
     def run(self):
-        if self.busy or self.job is None:
+        if self.busy or self.job is None or self.job_hash is None:
             return
         self.busy = True
         self.clear_result()
@@ -105,12 +121,12 @@ class ControlCenter:
         self.import_btn.configure(state="disabled")
         self.run_btn.configure(state="disabled")
         self.status.set("Выполняется проверка задания и чтение DXF…")
-        Thread(target=self.worker, args=(self.job,), daemon=False).start()
+        Thread(target=self.worker, args=(self.job, self.job_hash), daemon=False).start()
         self.root.after(50, self.poll)
 
-    def worker(self, job):
+    def worker(self, job, job_hash):
         try:
-            path, report = execute(job)
+            path, report = execute(job, expected_job_sha256=job_hash)
             self.events.put((path, report, None))
         except Exception as exc:
             self.events.put((None, None, str(exc)))
@@ -130,14 +146,8 @@ class ControlCenter:
             self.show(f"ERROR: {error}")
             return
         self.result = path
-        self.summary = (
-            f"OPERATION: {report['operation']}\n"
-            f"OBJECTS: {report['inventory']['objects']}\n"
-            f"SOURCE UNCHANGED: {report['source_unchanged']}\n"
-            f"JOB UNCHANGED: {report['job_unchanged']}\n"
-            f"JOB {'PASSED' if report['passed'] else 'FAILED'}"
-        )
-        self.status.set("Задание выполнено. Отчёт сохранён локально.")
+        self.summary = format_summary(report)
+        self.status.set("Задание выполнено. Отчёт сохранён локально; инженерные объёмы не утверждены.")
         self.show(self.summary + f"\n\nRESULT: {path}")
         self.open_btn.configure(state="normal")
         self.copy_btn.configure(state="normal")
