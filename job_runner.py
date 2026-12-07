@@ -79,7 +79,7 @@ def import_job(text, folder):
                                          suffix=".json", dir=folder, delete=False) as stream:
             output = Path(stream.name)
             stream.write(raw)
-            return output
+        return output
     except Exception:
         if output is not None:
             output.unlink(missing_ok=True)
