@@ -53,3 +53,74 @@ jobs:
       - name: Extended synthetic tests (Windows)
         if: runner.os == 'Windows'
         run: python -c "import unittest; suite=unittest.defaultTestLoader.loadTestsFromNames(['test_geometry_v030','test_analyzer_v030','test_release_v030']); result=unittest.TextTestRunner(verbosity=2).run(suite); raise SystemExit(not result.wasSuccessful() or any(reason != 'Symlink unavailable on this system' for _, reason in result.skipped))"
+
+  verified-bundle:
+    name: Bundle tested source (no project data)
+    needs: synthetic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Archive explicit source allowlist and record provenance
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$RUNNER_TEMP/cad-bundle"
+          export BUNDLE_DIR="$RUNNER_TEMP/cad-bundle"
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import zipfile
+
+          files = [
+              "cad_agent.py",
+              "cad_gui.py",
+              "job_runner.py",
+              "dxf_analyzer.py",
+              "dxf_analyzer_v020.py",
+              "dxf_analyzer_v030.py",
+              "dxf_geometry_v030.py",
+              "test_geometry_v030.py",
+              "test_analyzer_v030.py",
+              "test_release_v030.py",
+          ]
+          out = Path(os.environ["BUNDLE_DIR"])
+          archive = out / "cad-agent-source.zip"
+          commit = os.environ["GITHUB_SHA"]
+          subprocess.run(
+              ["git", "archive", "--format=zip", "--output", str(archive), commit, "--", *files],
+              check=True,
+          )
+          with zipfile.ZipFile(archive) as z:
+              if sorted(z.namelist()) != sorted(files):
+                  raise RuntimeError("Unexpected archive contents")
+              hashes = {name: hashlib.sha256(z.read(name)).hexdigest() for name in sorted(files)}
+          manifest = {
+              "schema_version": 1,
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "source_commit": commit,
+              "workflow_run_id": int(os.environ["GITHUB_RUN_ID"]),
+              "workflow_run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+              "scope": "synthetic-tested source only; not a signed installer or local acceptance",
+              "archive": archive.name,
+              "archive_sha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+              "files_sha256": hashes,
+          }
+          (out / "release.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(manifest, indent=2))
+          PY
+      - name: Publish CI bundle
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: cad-agent-source-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cad-bundle/cad-agent-source.zip
+            ${{ runner.temp }}/cad-bundle/release.json
+          if-no-files-found: error
+          retention-days: 30
