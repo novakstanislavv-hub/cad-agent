@@ -49,7 +49,7 @@ jobs:
         run: python dxf_analyzer_v020.py --self-test
       - name: Extended synthetic tests (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python -m unittest -v test_geometry_v030 test_analyzer_v030 test_release_v030
+        run: xvfb-run -a python -c "import unittest; suite=unittest.defaultTestLoader.loadTestsFromNames(['test_geometry_v030','test_analyzer_v030','test_release_v030']); result=unittest.TextTestRunner(verbosity=2).run(suite); raise SystemExit(not result.wasSuccessful() or any(reason != 'Symlink unavailable on this system' for _, reason in result.skipped))"
       - name: Extended synthetic tests (Windows)
         if: runner.os == 'Windows'
-        run: python -m unittest -v test_geometry_v030 test_analyzer_v030 test_release_v030
+        run: python -c "import unittest; suite=unittest.defaultTestLoader.loadTestsFromNames(['test_geometry_v030','test_analyzer_v030','test_release_v030']); result=unittest.TextTestRunner(verbosity=2).run(suite); raise SystemExit(not result.wasSuccessful() or any(reason != 'Symlink unavailable on this system' for _, reason in result.skipped))"
